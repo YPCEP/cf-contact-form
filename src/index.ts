@@ -65,12 +65,18 @@ export default {
     const method = request.method;
 
     // Headers for JSON responses.
-    const jsonHeaders = {
-      "Content-Type": "application/json",
+    const corsHeaders = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
     };
+
+    const jsonHeaders = { ...corsHeaders, "Content-Type": "application/json" };
+
+    // Handle Preflight Request.
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: corsHeaders });
+    }
 
     // POST /api/contact.
     if (method === "POST" && url.pathname === "/api/contact") {
