@@ -65,7 +65,12 @@ export default {
     const method = request.method;
 
     // Headers for JSON responses.
-    const jsonHeaders = { "Content-Type": "application/json" };
+    const jsonHeaders = {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    };
 
     // POST /api/contact.
     if (method === "POST" && url.pathname === "/api/contact") {
