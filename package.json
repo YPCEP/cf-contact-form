@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.114.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1"
+  }
+}

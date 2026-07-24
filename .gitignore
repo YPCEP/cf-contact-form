@@ -1,0 +1,11 @@
+# IDEs.
+.idea
+
+# General.
+.env
+
+# Cloudflare.
+.wrangler
+
+# Node.
+node_modules
