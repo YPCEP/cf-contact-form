@@ -1,6 +1,9 @@
 import * as dotenv from "dotenv";
 dotenv.config();
 
+// Minimum time between two accepted contact-form messages, per client.
+const RATE_LIMIT_MS = 120_000;
+
 interface EmailData {
   to: string[];
   from: string;
@@ -59,6 +62,42 @@ const handle_submit = async (body: any) => {
   await send_email(emailData);
 };
 
+/**
+ * One Durable Object instance per client (IP). Because a Durable Object is a
+ * single-threaded, globally-consistent actor, storing the timestamp of the last
+ * accepted message here gives an exact fixed 120s window with no race conditions
+ * (unlike KV, whose reads are eventually consistent).
+ */
+export class RateLimiter {
+  state: any;
+
+  constructor(state: any) {
+    this.state = state;
+  }
+
+  async fetch(_request: Request) {
+    const now = Date.now();
+    const last = ((await this.state.storage.get("last")) as number | undefined) ?? 0;
+    const remainingMs = RATE_LIMIT_MS - (now - last);
+
+    if (remainingMs > 0) {
+      return new Response(
+        JSON.stringify({
+          allowed: false,
+          retryAfter: Math.ceil(remainingMs / 1000),
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    await this.state.storage.put("last", now);
+    return new Response(JSON.stringify({ allowed: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+}
+
 export default {
   async fetch(request: Request, env: any, ctx: any) {
     const url = new URL(request.url);
@@ -80,10 +119,44 @@ export default {
 
     // POST /api/contact.
     if (method === "POST" && url.pathname === "/api/contact") {
-      try {
-        const body = await request.json();
-        console.log(body);
+      let body: any;
 
+      try {
+        body = await request.json();
+      } catch (err) {
+        return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
+          status: 400,
+          headers: jsonHeaders,
+        });
+      }
+
+      // Rate limit by client IP: one message per 120 seconds.
+      const clientIp = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const limiter = env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName(clientIp));
+      const limitResponse = await limiter.fetch("https://rate-limiter/check");
+      const { allowed, retryAfter } = (await limitResponse.json()) as {
+        allowed: boolean;
+        retryAfter?: number;
+      };
+
+      if (!allowed) {
+        return new Response(
+          JSON.stringify({
+            error: "Too many requests. Please try again later.",
+            retryAfter,
+          }),
+          {
+            status: 429,
+            headers: {
+              ...jsonHeaders,
+              "Retry-After": String(retryAfter ?? RATE_LIMIT_MS / 1000),
+            },
+          },
+        );
+      }
+
+      try {
+        console.log(body);
         await handle_submit(body);
 
         return new Response(JSON.stringify({ received: body, success: true }), {
@@ -91,8 +164,8 @@ export default {
           headers: jsonHeaders,
         });
       } catch (err) {
-        return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
-          status: 400,
+        return new Response(JSON.stringify({ error: "Failed to send message" }), {
+          status: 502,
           headers: jsonHeaders,
         });
       }
